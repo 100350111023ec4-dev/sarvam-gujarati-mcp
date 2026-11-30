@@ -35,7 +35,7 @@ const headers={ 'Cache-Control':'no-store','X-Content-Type-Options':'nosniff','R
 const page=(body,status=200,cookie)=>new Response(`<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Sarvam MCP authorization</title><style>body{font:16px system-ui;max-width:480px;margin:12vh auto;padding:24px;color:#182432;background:#f7f9fc}main{background:white;padding:24px;border:1px solid #d8dfe8;border-radius:12px}input,button{box-sizing:border-box;width:100%;padding:12px;margin:10px 0}button{background:#124978;color:white;border:0;border-radius:6px}small{overflow-wrap:anywhere;display:block;color:#42566b}</style><main>${body}</main></html>`,{status,headers:{...headers,'Content-Type':'text/html; charset=utf-8',...(cookie?{'Set-Cookie':cookie}:{})}});
 const cookieName='__Host-sarvam-consent';
 const clearCookie=`${cookieName}=; Path=/; Secure; HttpOnly; SameSite=Lax; Max-Age=0`;
-function configured(env) { return typeof env.SARVAM_API_KEY==='string'&&env.SARVAM_API_KEY.length>0&&typeof env.OWNER_PASSWORD==='string'&&env.OWNER_PASSWORD.length>=32&&typeof env.SIGNING_SECRET==='string'&&env.SIGNING_SECRET.length>=32&&env.OWNER_PASSWORD!==env.SIGNING_SECRET; }
+function configured(env) { return typeof env.SARVAM_API_KEY==='string'&&env.SARVAM_API_KEY.length>0&&typeof env.OWNER_PASSWORD==='string'&&env.OWNER_PASSWORD.length>=32&&typeof env.SIGNING_SECRET==='string'&&env.SIGNING_SECRET.length>=32&&env.OWNER_PASSWORD!==env.SIGNING_SECRET&&typeof env.AUDIO?.get==='function'&&typeof env.AUDIO?.put==='function'; }
 async function passwordMatches(env,entered) {
   if(typeof entered!=='string'||entered.length>512) return false;
   return verify(env.SIGNING_SECRET,'password:'+entered,await sign(env.SIGNING_SECRET,'password:'+env.OWNER_PASSWORD));
@@ -45,9 +45,9 @@ async function serveAudio(request,env,url) {
   if(!match||!['GET','HEAD'].includes(request.method)) return new Response('Not found',{status:404,headers});
   const key=match[1],exp=Number(url.searchParams.get('exp')),sig=url.searchParams.get('sig')??'';
   if(!Number.isSafeInteger(exp)||exp<=Math.floor(Date.now()/1000)||!await verify(env.SIGNING_SECRET,`audio:${key}:${exp}`,sig)) return new Response('Link invalid or expired',{status:403,headers});
-  const obj=await env.AUDIO.get('clips/'+key);
+  const obj=await env.AUDIO.get('clips/'+key,'arrayBuffer');
   if(!obj) return new Response('Audio not found',{status:404,headers});
-  return new Response(request.method==='HEAD'?null:obj.body,{headers:{...headers,'Content-Type':'audio/wav','Content-Length':String(obj.size),'Content-Disposition':`inline; filename="${key}"`}});
+  return new Response(request.method==='HEAD'?null:obj,{headers:{...headers,'Content-Type':'audio/wav','Content-Length':String(obj.byteLength),'Content-Disposition':`inline; filename="${key}"`}});
 }
 const publicHandler={ async fetch(request,env) {
   const url=new URL(request.url);
@@ -93,8 +93,9 @@ async function makeClip(env,origin,line,index,role) {
   const result=await r.json();
   const {bytes,duration_seconds}=decodeWav(result.audios?.[0]);
   const key=crypto.randomUUID()+'.wav';
-  await env.AUDIO.put('clips/'+key,bytes,{httpMetadata:{contentType:'audio/wav'}});
+  if(bytes.byteLength>25*1024*1024) throw new Error('Audio exceeds KV value size limit.');
   const expires=Math.floor(Date.now()/1000)+boundedInt(env.AUDIO_LINK_HOURS,24,1,48)*3600;
+  await env.AUDIO.put('clips/'+key,bytes.buffer.slice(bytes.byteOffset,bytes.byteOffset+bytes.byteLength),{expiration:expires});
   const sig=await sign(env.SIGNING_SECRET,`audio:${key}:${expires}`);
   return {index,role,model:line.model,speaker:line.speaker,language:'gu-IN',pace:line.pace,text:line.text,duration_seconds,download_url:`${origin}/audio/${key}?exp=${expires}&sig=${sig}`,expires_at:new Date(expires*1000).toISOString(),request_id:result.request_id??null};
 }
