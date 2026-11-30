@@ -12,16 +12,16 @@
   "observability": {
     "enabled": false
   },
-"kv_namespaces": [
-  {
-    "binding": "OAUTH_KV",
-    "id": "4c06029928f64a5b872764663d4c50e1"
-  },
-  {
-    "binding": "AUDIO",
-    "id": "c74266f027f34265bfb8766d1e1fac01"
-  }
-]
+  "kv_namespaces": [
+    {
+      "binding": "OAUTH_KV",
+      "id": "4c06029928f64a5b872764663d4c50e1"
+    },
+    {
+      "binding": "AUDIO",
+      "id": "c74266f027f34265bfb8766d1e1fac01"
+    }
+  ],
   "durable_objects": {
     "bindings": [
       {
@@ -33,7 +33,9 @@
   "migrations": [
     {
       "tag": "v1",
-      "new_sqlite_classes": ["UsageLimiter"]
+      "new_sqlite_classes": [
+        "UsageLimiter"
+      ]
     }
   ],
   "vars": {
