@@ -1,9 +1,10 @@
+import { serveVoiceOptions, voiceOptions, voiceOptionsPath } from './voice-options-service.js';
 import { OAuthProvider } from '@cloudflare/workers-oauth-provider';
 import { McpServer } from '@modelcontextprotocol/server';
 import { createMcpHandler } from 'agents/mcp/server';
 import { DurableObject } from 'cloudflare:workers';
 import { z } from 'zod';
-import { voices, sign, verify, seal, unseal, esc, countChars, validateLine, sarvamBody, decodeWav, boundedInt } from './core.js';
+import { sign, verify, seal, unseal, esc, countChars, validateLine, sarvamBody, decodeWav, boundedInt } from './core.js';
 
 // Atomically reserve quota before sending billable API calls. Failed calls count
 // too, because an upstream timeout does not prove that Sarvam did not bill it.
@@ -104,7 +105,7 @@ const lineShape={text:z.string().min(1).max(1200).describe('Exact spoken dialogu
 const annotations={readOnlyHint:false,destructiveHint:false,idempotentHint:false,openWorldHint:true};
 function makeServer(env,origin) {
   const server=new McpServer({name:'sarvam-gujarati-mcp',version:'1.0.0'});
-  server.registerTool('sarvam_voice_options',{description:'Show example Gujarati voice settings without using credits. Listen to actual samples before choosing.',inputSchema:{},annotations:{readOnlyHint:true,openWorldHint:false}},async()=>reply({language:'gu-IN',examples:voices,notes:'V4 Pooja Gujarati personas are dedicated Gujarati voices. Other V4 examples are cross-language; audition them. V3 ratan is a documented Gujarati male recommendation. Use distinct speakers and pace 0.9. See https://docs.sarvam.ai/api/api-guides-tutorials/text-to-speech/how-to/change-the-speaker-voice'}));
+  server.registerTool('sarvam_voice_options',{description:'Show example Gujarati voice settings without using credits. Listen to actual samples before choosing.',inputSchema:{},annotations:{readOnlyHint:true,openWorldHint:false}},async()=>reply(voiceOptions));
   server.registerTool('sarvam_generate_speech',{description:'Generate ONE Gujarati spoken line as a WAV file. Uses Sarvam API credits and returns a private expiring download link. No auto-retries.',inputSchema:lineShape,annotations},async args=>{
     try { const line=validateLine(args); if(!await reserve(env,'speech',countChars(line.text),1)) return reply({error:'Daily usage cap reached (UTC).'},true); return reply(await makeClip(env,origin,line,1,'speaker')); }
     catch(e){return reply({error:e instanceof Error?e.message:'Generation failed. Do not retry automatically.'},true);}
@@ -127,6 +128,7 @@ export default {async fetch(request,env,ctx){
   try {resource=new URL(env.MCP_RESOURCE); if(resource.protocol!=='https:'||resource.pathname!=='/mcp'||resource.search||resource.hash||resource.hostname.toLowerCase().includes('replace_with')) throw new Error();}
   catch {return new Response('Set MCP_RESOURCE to the exact deployed HTTPS /mcp URL in wrangler.jsonc.',{status:503,headers});}
   if(new URL(request.url).origin!==resource.origin) return new Response('Incorrect host',{status:403,headers});
+  if(new URL(request.url).pathname===voiceOptionsPath) return serveVoiceOptions(request,env,resource);
   const provider=new OAuthProvider({apiRoute:'/mcp',apiHandler:mcpHandler,defaultHandler:publicHandler,authorizeEndpoint:'/authorize',tokenEndpoint:'/oauth/token',clientRegistrationEndpoint:'/oauth/register',clientIdMetadataDocumentEnabled:true,scopesSupported:['tts:generate'],resourceMetadata:{resource:resource.href,authorization_servers:[resource.origin],scopes_supported:['tts:generate'],resource_name:'Sarvam Gujarati MCP'}});
   return provider.fetch(request,env,ctx);
 }};
